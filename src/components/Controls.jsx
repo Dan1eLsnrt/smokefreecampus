@@ -47,7 +47,7 @@ export function Actions({ gameRef }) {
     <div className="actions">
       <button className="btn btn-smoke" onClick={call('smoke')}><span className="ico">🚬</span> Merokok <kbd>R</kbd></button>
       <button className="btn" onClick={call('water')}><span className="ico">💧</span> Minum <kbd>F</kbd></button>
-      <button className="btn btn-primary btn-act" onClick={call('act')}><span className="ico">🔥</span> Aksi <kbd>E</kbd></button>
+      <button className="btn btn-primary btn-act" onClick={call('act')}><span className="ico"></span> Aksi <kbd>E</kbd></button>
     </div>
   )
 }
