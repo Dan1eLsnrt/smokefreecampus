@@ -4,16 +4,14 @@ import cors from 'cors'
 const OUTCOMES = ['selesai', 'skors', 'do', 'api', 'apinpc']
 const isInt = (v, min, max) => Number.isInteger(v) && v >= min && v <= max
 
-// Membuat aplikasi Express. Pool database dikirim dari luar supaya mudah diuji.
-// Dipakai oleh fungsi Vercel (api/index.js) dan server lokal (server/local.js).
 export function createApp(pool, { corsOrigin = '*' } = {}) {
   const app = express()
-  app.set('trust proxy', 1) // di Vercel, IP asli pengunjung ada di header proxy
+  app.set('trust proxy', 1)
 
   app.use(cors({ origin: corsOrigin === '*' ? true : corsOrigin.split(',').map((s) => s.trim()) }))
   app.use(express.json({ limit: '10kb' }))
 
-  // Pembatas sederhana: maksimal 30 pengiriman skor per menit untuk tiap alamat IP.
+  // Maksimal 30 permintaan simpan per menit untuk tiap alamat IP
   const hits = new Map()
   const limiter = (req, res, next) => {
     const now = Date.now()
@@ -28,11 +26,33 @@ export function createApp(pool, { corsOrigin = '*' } = {}) {
 
   app.get('/api/health', (req, res) => res.json({ ok: true }))
 
-  // Simpan skor satu kali permainan
+  const cleanName = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim() : '')
+  const validToken = (v) => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v)
+
+  // Nama jadi milik perangkat yang pertama memakainya
+  async function claimName(name, token) {
+    const key = name.toLowerCase()
+    await pool.query('INSERT INTO players (name_key, token) VALUES ($1, $2) ON CONFLICT (name_key) DO NOTHING', [key, token])
+    const r = await pool.query('SELECT token FROM players WHERE name_key = $1', [key])
+    return r.rows[0].token === token
+  }
+  const TAKEN = { error: 'Nama sudah dipakai pemain lain. Pilih nama lain.' }
+
+  app.post('/api/players', limiter, async (req, res, next) => {
+    try {
+      const name = cleanName(req.body?.name)
+      if (name.length < 1 || name.length > 16 || !validToken(req.body?.token)) {
+        return res.status(400).json({ error: 'Nama atau token tidak valid.' })
+      }
+      if (!(await claimName(name, req.body.token))) return res.status(409).json(TAKEN)
+      res.json({ ok: true })
+    } catch (e) { next(e) }
+  })
+
   app.post('/api/scores', limiter, async (req, res, next) => {
     try {
       const b = req.body || {}
-      const player = typeof b.player === 'string' ? b.player.replace(/[\u0000-\u001f]/g, '').trim() : ''
+      const player = cleanName(b.player)
       if (player.length < 1 || player.length > 16) {
         return res.status(400).json({ error: 'Nama pemain harus 1 sampai 16 karakter.' })
       }
@@ -43,31 +63,40 @@ export function createApp(pool, { corsOrigin = '*' } = {}) {
       for (const [k, [min, max]] of Object.entries(fields)) {
         if (!isInt(b[k] ?? 0, min, max)) return res.status(400).json({ error: `Nilai ${k} tidak valid.` })
       }
+      if (!validToken(b.token)) return res.status(400).json({ error: 'Token tidak valid.' })
+      if (!(await claimName(player, b.token))) return res.status(409).json(TAKEN)
 
       const ins = await pool.query(
         `INSERT INTO scores (player, score, outcome, violations, sick, helped, stopped, classes)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
         [player, b.score, b.outcome, b.violations ?? 0, b.sick ?? 0, b.helped ?? 0, b.stopped ?? 0, b.classes ?? 0]
       )
-      const r = await pool.query('SELECT COUNT(*) AS n FROM scores WHERE score > $1', [b.score])
+      // Peringkat dihitung dari skor terbaik tiap nama
+      const best = await pool.query('SELECT MAX(score) AS s FROM scores WHERE LOWER(player) = $1', [player.toLowerCase()])
+      const r = await pool.query(
+        'SELECT COUNT(*) AS n FROM (SELECT LOWER(player) AS nama, MAX(score) AS skor FROM scores GROUP BY LOWER(player)) AS t WHERE skor > $1',
+        [Number(best.rows[0].s)]
+      )
       res.status(201).json({ id: ins.rows[0].id, rank: Number(r.rows[0].n) + 1 })
     } catch (e) { next(e) }
   })
 
-  // Papan skor: skor tertinggi lebih dulu, yang lebih dulu mencapainya menang jika seri
+  // 10 teratas, satu nama satu skor terbaik
   app.get('/api/scores', async (req, res, next) => {
     try {
-      const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10))
+      const limit = Math.min(10, Math.max(1, parseInt(req.query.limit, 10) || 10))
       const r = await pool.query(
-        `SELECT id, player, score, outcome, violations, helped, stopped, created_at
-         FROM scores ORDER BY score DESC, created_at ASC LIMIT $1`,
+        `SELECT * FROM (
+           SELECT DISTINCT ON (LOWER(player)) id, player, score, outcome, violations, helped, stopped, created_at
+           FROM scores ORDER BY LOWER(player), score DESC, created_at ASC
+         ) AS terbaik
+         ORDER BY score DESC, created_at ASC LIMIT $1`,
         [limit]
       )
       res.json(r.rows)
     } catch (e) { next(e) }
   })
 
-  // Ringkasan statistik semua permainan
   app.get('/api/stats', async (req, res, next) => {
     try {
       const t = await pool.query(

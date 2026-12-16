@@ -3,6 +3,9 @@ import { BD, PEN, TAM, PAR, RD, ROLE, WP, SW, BS, PS, BIN, NL, NPOS, NTEG, makeN
 export function createGame(canvas, cb, opt = {}) {
     const audio = opt.audio, player = opt.player || 'Mahasiswa'; const A = n => { if (audio) audio.sfx(n) };
     const g = canvas.getContext('2d');
+    // Di HP tidak ada keyboard, jadi petunjuk memakai nama tombol di layar.
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    const KE = touch ? 'tombol Aksi' : 'E', KF = touch ? 'tombol Minum' : 'F';
 
 
     let st, npcs, parts, keys = {}; const joy = { x: 0, y: 0 }; let zoom = 1; let paused = false;
@@ -25,12 +28,12 @@ export function createGame(canvas, cb, opt = {}) {
     function endCig(z) {
         if (z.ok || inPen(st.x, st.y)) { toast('Rokok habis. Buang puntung di tempat sampah pendopo.'); return }
         const n = z.n, c = n === 'Parkiran' ? 1 : n === 'Taman' ? .45 : n.startsWith('Gedung') ? .4 : .12;
-        if (Math.random() < c) { st.fires.push({ x: st.x, y: st.y, t: 0, hp: 5, out: 0 }); toast('Puntungmu memicu api! Dekati api lalu tekan E berulang kali.'); A('fire') }
+        if (Math.random() < c) { st.fires.push({ x: st.x, y: st.y, t: 0, hp: 5, out: 0 }); toast('Puntungmu memicu api! Dekati api lalu tekan ' + KE + ' berulang kali.'); A('fire') }
     }
     function fireTick() { for (const f of st.fires) { if (f.out) continue; if (inPen(f.x, f.y)) { f.out = 1; continue } f.t++; if (f.t % 50 === 1) A('crackle'); if (f.t > 420 && f.t % 30 === 0) A('beep'); for (const n of npcs) if (!n.dead && Math.hypot(n.x - f.x, n.y - f.y) < 40) n.h = Math.max(10, n.h - .05 * (n.vuln ? 2 : 1)); if (f.t >= (f.max || 600)) { st.byName = f.by; end(f.by ? 'apinpc' : 'api'); return } } }
     function viol(z) {
         const wm = warnFor(z); st.v++; st.disc = Math.max(0, st.disc - 20); st.cig = 0; A('warn');
-        const fx = z.n === 'Parkiran' && !inPen(st.x, st.y) ? ['🔥 Rokokmu terjatuh dan memicu api di parkiran! Segera padamkan dengan tombol E.'] : [];
+        const fx = z.n === 'Parkiran' && !inPen(st.x, st.y) ? ['🔥 Rokokmu terjatuh dan memicu api di parkiran! Segera padamkan dengan ' + (touch ? KE : 'tombol E') + '.'] : [];
         if (fx.length) { st.fires.push({ x: st.x, y: st.y, t: 0, hp: 5, out: 0 }); A('fire') }
         const by = st.by ? ' oleh **' + st.by.name + '** (' + ROLE[st.by.r].l + ')' : ' (alarm detektor asap berbunyi)';
         if (st.v === 1) show({ title: 'Peringatan Lisan untuk ' + player, tone: 'bad', paras: ['Kamu kedapatan merokok di **' + z.n + '**' + by + '. Rokokmu disita dan kamu mendapat peringatan lisan.', '⚠ ' + wm, 'Pelanggaran berulang akan dikenai sanksi yang lebih berat.', ...fx], button: { label: 'Mengerti', onClick: hide } });
@@ -83,7 +86,7 @@ export function createGame(canvas, cb, opt = {}) {
     }
     function act() {
         if (st.busy || st.over) return; const it = nearIt(); if (!it) return;
-        if (it.f) { it.f.hp--; if (it.f.hp <= 0) { it.f.out = 1; A('splash'); if (it.f.by) { st.disc = Math.min(100, st.disc + 5); st.stopped = (st.stopped || 0) + 1; toast('Api padam. Kamu mencegah kebakaran dari puntung ' + it.f.by + '! (+5 disiplin)') } else { st.disc = Math.max(0, st.disc - 10); toast('Api padam. Jangan buang puntung sembarangan! (-10 disiplin)') } } else { A('spray'); toast('Memadamkan api... tekan E lagi (' + it.f.hp + ')') } return }
+        if (it.f) { it.f.hp--; if (it.f.hp <= 0) { it.f.out = 1; A('splash'); if (it.f.by) { st.disc = Math.min(100, st.disc + 5); st.stopped = (st.stopped || 0) + 1; toast('Api padam. Kamu mencegah kebakaran dari puntung ' + it.f.by + '! (+5 disiplin)') } else { st.disc = Math.max(0, st.disc - 10); toast('Api padam. Jangan buang puntung sembarangan! (-10 disiplin)') } } else { A('spray'); toast('Memadamkan api... tekan ' + KE + ' lagi (' + it.f.hp + ')') } return }
         if (it.help) {
             const n = it.n, fa = n.h < 35;
             const O = sh([['Bawa ke tempat berudara segar dan beri minum.', 1, 'Tepat. Udara segar dan air membantu ' + n.name + ' pulih.'], [fa ? 'Panggil petugas klinik kampus.' : 'Minta ' + n.name + ' duduk dan beristirahat.', 1, fa ? 'Tepat. Orang yang pingsan perlu ditangani petugas medis.' : 'Tepat. Istirahat membuat napasnya kembali normal.'], ['Pura-pura tidak melihat.', 0, 'Orang yang sesak karena asap perlu ditolong segera, bukan dibiarkan.']]);
@@ -114,7 +117,7 @@ export function createGame(canvas, cb, opt = {}) {
         g.fillStyle = '#3a4450'; g.fillRect(BIN.x - 7, BIN.y - 8, 14, 16); g.fillStyle = '#1c2530'; g.font = '9px Nunito, sans-serif'; g.fillText('Sampah', BIN.x - 16, BIN.y + 20);
         npcs.forEach(n => { if (n.r === 'perokok' && n.p > 0 && !n.dead) { g.fillStyle = 'rgba(160,160,160,.6)'; g.beginPath(); g.arc(n.x + 9, n.y - 16 - (Date.now() / 70 % 9), 4, 0, 7); g.fill() } })
     }
-    function over() { const it = nearIt(); if (it && !st.busy) { g.fillStyle = '#fff'; g.font = 'bold 10px Nunito, sans-serif'; const tw = g.measureText('E: ' + it.l).width + 10; g.fillRect(it.x - tw / 2, it.y - 38, tw, 15); g.fillStyle = '#1c2530'; g.fillText('E: ' + it.l, it.x - tw / 2 + 5, it.y - 27) } }
+    function over() { const it = nearIt(); if (it && !st.busy) { g.fillStyle = '#fff'; g.font = 'bold 10px Nunito, sans-serif'; const tw = g.measureText((touch ? 'Aksi: ' : 'E: ') + it.l).width + 10; g.fillRect(it.x - tw / 2, it.y - 38, tw, 15); g.fillStyle = '#1c2530'; g.fillText((touch ? 'Aksi: ' : 'E: ') + it.l, it.x - tw / 2 + 5, it.y - 27) } }
     function toastDraw() { if (st.mf > 0) { st.mf--; g.fillStyle = 'rgba(0,0,0,.72)'; g.fillRect(100, 452, 440, 22); g.fillStyle = '#fff'; g.font = '12px Nunito, sans-serif'; g.fillText(st.msg, 110, 467) } }
     function die(n) { A('death'); show({ title: 'Korban jatuh', tone: 'bad', paras: ['Asap rokokmu terhirup **' + n.name + '** (' + ROLE[n.r].l + ') di sekitarmu hingga ia tidak selamat (adegan simulasi).'], button: { label: 'Lanjut', onClick: () => end('do') } }) }
     function end(t) {
@@ -164,7 +167,7 @@ export function createGame(canvas, cb, opt = {}) {
         const h = { nextClass: st.seq[st.cur] ? BD[st.seq[st.cur]].n : null, kelas: st.cur, tg: st.tg, bin: st.bin, pos: st.pos, held: st.held, v: st.v, disc: st.disc, zone: { n: z.n, ok: z.ok }, warn: st.cig > 0 ? warnFor(z) : null, warnOk: z.ok, cr: Math.round(st.cr), sick: npcs.filter(n => !n.dead && n.h < 55).length, helped: st.helped || 0, fire: st.fires.filter(f => !f.out).length };
         const j = JSON.stringify(h); if (j !== lastHud) { lastHud = j; cb.onHud(h) }
     }
-    function showIntro() { show({ title: 'Halo, ' + player + '!', paras: ['Kamu masuk lewat gerbang depan. Misi hari ini: ikuti **3 kelas** (lingkaran kuning), **tegur ' + NTEG + ' perokok** dengan sopan (E), **kumpulkan 5 puntung** lalu buang di tempat sampah pendopo, dan **pasang ' + NPOS + ' poster** larangan merokok di titik P (E). Keinginan merokok naik terus. Di area bebas rokok (gedung, taman, jalan, parkiran, halaman), merokok akan ketahuan jika ada satpam, dosen, atau mahasiswa yang melihat. Sanksi: **peringatan lisan, surat peringatan, lalu skorsing**. Jika asapmu membuat seseorang meninggal, kamu **dikeluarkan**.', 'Hanya **pendopo** (depan Gedung A) yang boleh untuk merokok, itu pun tetap jaga jarak dari orang lain. Alternatif sehat: minum air atau permen (F). Puntung yang jatuh bisa memicu api: padamkan dengan E. Orang yang sakit karena asapmu bisa ditolong dengan E. Perokok yang pergi meninggalkan puntung bisa memicu api, jadi tegur mereka lebih dulu.'], button: { label: 'Mulai', onClick: hide } }) }
+    function showIntro() { show({ title: 'Halo, ' + player + '!', paras: ['Kamu masuk lewat gerbang depan. Misi hari ini: ikuti **3 kelas** (lingkaran kuning), **tegur ' + NTEG + ' perokok** dengan sopan (' + KE + '), **kumpulkan 5 puntung** lalu buang di tempat sampah pendopo, dan **pasang ' + NPOS + ' poster** larangan merokok di titik P (' + KE + '). Keinginan merokok naik terus. Di area bebas rokok (gedung, taman, jalan, parkiran, halaman), merokok akan ketahuan jika ada satpam, dosen, atau mahasiswa yang melihat. Sanksi: **peringatan lisan, surat peringatan, lalu skorsing**. Jika asapmu membuat seseorang meninggal, kamu **dikeluarkan**.', 'Hanya **pendopo** (depan Gedung A) yang boleh untuk merokok, itu pun tetap jaga jarak dari orang lain. Alternatif sehat: minum air atau permen (' + KF + '). Puntung yang jatuh bisa memicu api: padamkan dengan ' + KE + '. Orang yang sakit karena asapmu bisa ditolong dengan ' + KE + '. Perokok yang pergi meninggalkan puntung bisa memicu api, jadi tegur mereka lebih dulu.'], button: { label: 'Mulai', onClick: hide } }) }
     let raf = 0;
     function resize() { const dpr = Math.min(window.devicePixelRatio || 1, 2.5), w = Math.round(canvas.clientWidth * dpr); if (w > 0 && canvas.width !== w) { canvas.width = w; canvas.height = Math.round(w * .75) } }
     function cam() { if (zoom <= 1) return; const vw = 640 / zoom, vh = 480 / zoom, cx = Math.min(640 - vw, Math.max(0, st.x - vw / 2)), cy = Math.min(480 - vh, Math.max(0, st.y - vh / 2)); g.scale(zoom, zoom); g.translate(-cx, -cy) }

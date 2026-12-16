@@ -1,16 +1,23 @@
 import { useState } from 'react'
 import Logo from './Logo.jsx'
 import Leaderboard from './Leaderboard.jsx'
+import { isNameTaken } from '../api.js'
 
 export default function StartScreen({ onStart }) {
     const [name, setName] = useState(() => {
         try { return localStorage.getItem('sfc-name') || '' } catch { return '' }
     })
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
 
-    const submit = (e) => {
+    const submit = async (e) => {
         e.preventDefault()
-        const n = name.trim().slice(0, 16)
-        if (!n) return
+        const n = name.replace(/\s+/g, ' ').trim().slice(0, 16)
+        if (!n || busy) return
+        setBusy(true)
+        const taken = await isNameTaken(n)
+        setBusy(false)
+        if (taken) return setError(`Nama "${n}" sudah dipakai. Pilih nama lain.`)
         try { localStorage.setItem('sfc-name', n) } catch { /* abaikan */ }
         onStart(n)
     }
@@ -30,19 +37,20 @@ export default function StartScreen({ onStart }) {
                     autoComplete="off"
                     placeholder="Masukkan namamu"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => { setName(e.target.value); setError('') }}
                 />
-                <button className="btn btn-primary wide" disabled={!name.trim()}>Mulai Main</button>
+                {error && <p className="name-error" role="alert">{error}</p>}
+                <button className="btn btn-primary wide" disabled={!name.trim() || busy}>{busy ? 'Memeriksa nama…' : 'Mulai Main'}</button>
 
                 <ul className="start-points">
-                    <li> Ikuti kelas</li>
-                    <li> Tegur perokok</li>
-                    <li> Pasang poster</li>
-                    <li> Padamkan api</li>
+                    <li>Ikuti kelas</li>
+                    <li>Tegur perokok</li>
+                    <li>Pasang poster</li>
+                    <li>Padamkan api</li>
                 </ul>
                 <small>Semua kejadian hanya simulasi.</small>
             </form>
-            <div className="start-board card"><Leaderboard limit={5} /></div>
+            <div className="start-board card"><Leaderboard limit={10} /></div>
         </div>
     )
 }

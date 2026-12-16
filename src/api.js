@@ -1,5 +1,3 @@
-// Penghubung ke API papan skor (fungsi Vercel + Supabase). Jika API belum jalan, game tetap bisa dimainkan.
-// Kosong = alamat yang sama dengan situs (di Vercel). Saat pengembangan, /api diteruskan oleh vite.config.js.
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
 async function request(path, options) {
@@ -20,6 +18,30 @@ async function request(path, options) {
   }
 }
 
-export const submitScore = (data) => request('/api/scores', { method: 'POST', body: JSON.stringify(data) })
+let memoryToken
+function deviceToken() {
+  try { memoryToken = localStorage.getItem('sfc-token') || memoryToken } catch { /* abaikan */ }
+  if (!memoryToken) {
+    memoryToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+    try { localStorage.setItem('sfc-token', memoryToken) } catch { /* abaikan */ }
+  }
+  return memoryToken
+}
+
+export async function isNameTaken(name) {
+  try {
+    const res = await fetch(BASE + '/api/players', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, token: deviceToken() }),
+      signal: AbortSignal.timeout?.(4000),
+    })
+    return res.status === 409
+  } catch {
+    return false
+  }
+}
+
+export const submitScore = (data) => request('/api/scores', { method: 'POST', body: JSON.stringify({ ...data, token: deviceToken() }) })
 export const fetchLeaderboard = (limit = 10) => request('/api/scores?limit=' + limit)
 export const fetchStats = () => request('/api/stats')

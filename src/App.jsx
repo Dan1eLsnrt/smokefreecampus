@@ -84,14 +84,6 @@ function GameScreen({ player, audio, onExit }) {
               <canvas ref={canvasRef} width={640} height={480} />
               <WarnBanner hud={hud} />
               <Modal modal={modal} audio={audio} />
-              {board && (
-                <div className="overlay" onClick={() => openBoard(false)}>
-                  <div className="box" onClick={(e) => e.stopPropagation()}>
-                    <Leaderboard limit={10} />
-                    <button className="btn btn-primary wide" autoFocus onClick={() => openBoard(false)}>Tutup</button>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
           <div className="area-joy"><Joystick gameRef={gameRef} /></div>
@@ -104,6 +96,15 @@ function GameScreen({ player, audio, onExit }) {
           <Guide />
         </aside>
       </main>
+
+      {board && (
+        <div className="overlay board-overlay" onClick={() => openBoard(false)}>
+          <div className="box" onClick={(e) => e.stopPropagation()}>
+            <Leaderboard limit={10} />
+            <button className="btn btn-primary wide" autoFocus onClick={() => openBoard(false)}>Tutup</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
